@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafetyVision — PPE Detection</title>
+<meta name="theme-color" content="#0d0f12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 22a12 12 0 0 1 24 0v2H4z" fill="currentColor"/><rect x="2" y="24" width="28" height="4" rx="1.5" fill="currentColor"/><rect x="14" y="6" width="4" height="9" rx="1" fill="#0d0f12"/></svg>
+    <div>
+      <div class="brand-name">SafetyVision</div>
+      <div class="brand-sub">PPE compliance detection · YOLO11</div>
+    </div>
+  </div>
+  <div class="status" id="status" role="status" aria-live="polite">
+    <span class="dot"></span><span id="statusText">Connecting…</span>
+  </div>
+</header>
+<div class="hazard"></div>
+
+<div class="layout">
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar">
+    <section class="panel">
+      <h3>Detection</h3>
+      <label class="field"><span>Confidence <output id="confOut"></output></span>
+        <input type="range" id="conf" min="0.05" max="0.95" step="0.05"></label>
+      <label class="field"><span>IoU (NMS) <output id="iouOut"></output></span>
+        <input type="range" id="iou" min="0.05" max="0.95" step="0.05"></label>
+      <label class="field"><span>Live speed <output id="fpsOut"></output></span>
+        <input type="range" id="fps" min="1" max="15" step="1"></label>
+      <p class="hint">Live speed = max frames/sec sent to the model (video &amp; webcam).</p>
+    </section>
+
+    <section class="panel">
+      <h3>Display</h3>
+      <label class="check"><input type="checkbox" id="showLabels"> Show labels</label>
+      <label class="check"><input type="checkbox" id="showConf"> Show confidence</label>
+      <label class="field"><span>Box thickness <output id="thickOut"></output></span>
+        <input type="range" id="thick" min="1" max="8" step="1"></label>
+      <label class="field"><span>Label size <output id="labelSizeOut"></output></span>
+        <input type="range" id="labelSize" min="0.3" max="1.5" step="0.1"></label>
+      <label class="check"><input type="checkbox" id="sound"> Sound alert on new violation</label>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h3>Classes</h3>
+        <div class="mini-btns">
+          <button class="link" id="clsAll">All</button>
+          <button class="link" id="clsViol">Violations</button>
+        </div>
+      </div>
+      <p class="hint">👁 show/hide · ⚠ treat as violation</p>
+      <ul class="class-list" id="classList"><li class="muted">Waiting for model…</li></ul>
+    </section>
+  </aside>
+
+  <!-- ============ WORKSPACE ============ -->
+  <main class="workspace">
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-mode="image" role="tab">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 9"/></svg>Image</button>
+      <button class="tab" data-mode="video" role="tab">
+        <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg>Video</button>
+      <button class="tab" data-mode="webcam" role="tab">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><circle cx="12" cy="10" r="2"/><path d="M8 20h8M12 16v4"/></svg>Webcam</button>
+      <button class="tab menu-btn" id="menuBtn" aria-label="Settings">⚙ Settings</button>
+    </nav>
+
+    <div class="banner idle" id="banner" role="status" aria-live="polite">
+      <div class="banner-icon" id="bannerIcon">—</div>
+      <div>
+        <div class="banner-title" id="bannerTitle">Waiting for input</div>
+        <div class="banner-sub" id="bannerSub">Upload an image, play a video, or start the webcam.</div>
+      </div>
+    </div>
+
+    <section class="stage-card">
+      <div class="stage" id="stage">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose a file">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <strong id="dzTitle">Drop an image here</strong>
+          <span id="dzSub">or click to browse · you can also paste from clipboard (Ctrl+V)</span>
+        </div>
+        <div class="media-wrap" id="mediaWrap" hidden>
+          <img id="imgEl" alt="Input image" hidden>
+          <video id="videoEl" playsinline muted hidden></video>
+          <canvas id="overlay"></canvas>
+          <div class="live-chip" id="liveChip" hidden><span class="rec"></span><span id="liveChipText">LIVE</span></div>
+          <div class="busy" id="busy" hidden><div class="spinner"></div></div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <button class="btn" data-modes="image video" id="pickBtn">Choose file</button>
+        <button class="btn primary" data-modes="webcam" id="camBtn">Start camera</button>
+        <button class="btn" id="snapBtn" disabled>Save snapshot</button>
+        <button class="btn" id="jsonBtn" disabled>Export JSON</button>
+        <button class="btn" data-modes="video" id="renderBtn" disabled>Render full video (server)</button>
+      </div>
+      <input type="file" id="fileInput" hidden>
+    </section>
+
+    <section class="metrics">
+      <div class="metric"><div class="m-label">Detections</div><div class="m-value" id="mTotal">0</div></div>
+      <div class="metric bad"><div class="m-label">Violations</div><div class="m-value" id="mViol">0</div></div>
+      <div class="metric"><div class="m-label">Avg confidence</div><div class="m-value" id="mConf">—</div></div>
+      <div class="metric"><div class="m-label">Inference</div><div class="m-value" id="mMs">—</div></div>
+    </section>
+
+    <div class="grid2">
+      <section class="panel">
+        <h3>Class breakdown</h3>
+        <div id="breakdown" class="breakdown"><p class="muted">No data yet.</p></div>
+      </section>
+      <section class="panel">
+        <h3>Detections</h3>
+        <div class="table-wrap">
+          <table class="table" id="detTable">
+            <thead><tr><th>Class</th><th>Conf</th><th>Box (x1,y1,x2,y2)</th></tr></thead>
+            <tbody><tr><td colspan="3" class="muted">No detections.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel" id="sessionPanel" hidden>
+      <div class="panel-head">
+        <h3>Session</h3>
+        <button class="link" id="resetSession">Reset</button>
+      </div>
+      <div class="session-stats">
+        <div><span class="m-label">Frames analysed</span><b id="sFrames">0</b></div>
+        <div><span class="m-label">Frames with violation</span><b id="sViolFrames">0</b></div>
+        <div><span class="m-label">Compliance</span><b id="sCompliance">—</b></div>
+      </div>
+      <h4>Violation log</h4>
+      <ul class="log" id="eventLog"><li class="muted">No violations logged.</li></ul>
+    </section>
+
+    <section class="panel" id="renderPanel" hidden>
+      <h3>Server-rendered video</h3>
+      <div id="renderBody"></div>
+    </section>
+
+  </main>
+</div>
+
+<div class="toasts" id="toasts" aria-live="assertive"></div>
+<script src="app.js"></script>
+</body>
+</html>
